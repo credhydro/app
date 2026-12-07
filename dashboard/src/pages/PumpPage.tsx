@@ -107,9 +107,13 @@ function ModeCard({
     system === 'NFT'
       ? 'Nutrient film: the pump runs continuously, 24/7. If flow stops, Argonaut restarts the pump within 5 minutes and alerts you if that fails.'
       : system === 'DWC'
-        ? `Deep water culture: the air pump runs continuously, and the water pump runs ${run ?? '?'} min every hour.`
+        ? run === 0
+          ? 'Deep water culture: the air pump runs continuously. Scheduled water pump cycles are off.'
+          : `Deep water culture: the air pump runs continuously, and the water pump runs ${run ?? '?'} min every hour.`
         : system === 'SWC'
-          ? `Shallow water culture: every hour the air pump runs for ${lead ?? '?'} min, then the water pump runs for ${run ?? '?'} min.`
+          ? run === 0
+            ? 'Shallow water culture: scheduled pump cycles are off — neither the air pump nor the water pump runs on the hour.'
+            : `Shallow water culture: every hour the air pump runs for ${lead ?? '?'} min, then the water pump runs for ${run ?? '?'} min.`
           : 'System type not set — choose it in Settings.'
 
   const minsLeft = pausedUntil ? Math.max(1, Math.ceil((pausedUntil.getTime() - now) / 60000)) : 0
@@ -240,10 +244,11 @@ function CycleCard({
     setDraft(initial)
   }, [config.CIRC_DURATION_MINS, config.CIRC_LEAD_MINS])
 
+  const cyclesOff = config.CIRC_DURATION_MINS === 0
   const changes = diff(initial, draft)
   if (system !== 'SWC') delete changes.CIRC_LEAD_MINS          // lead time only applies to SWC
   const valid =
-    Number.isInteger(draft.CIRC_DURATION_MINS) && draft.CIRC_DURATION_MINS >= 1 && draft.CIRC_DURATION_MINS <= 30 &&
+    Number.isInteger(draft.CIRC_DURATION_MINS) && draft.CIRC_DURATION_MINS >= 0 && draft.CIRC_DURATION_MINS <= 30 &&
     Number.isInteger(draft.CIRC_LEAD_MINS) && draft.CIRC_LEAD_MINS >= 0 && draft.CIRC_LEAD_MINS <= 15
 
   async function save() {
@@ -260,7 +265,7 @@ function CycleCard({
   return (
     <Card title="Hourly cycle">
       <div className={`grid ${system === 'SWC' ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
-        <Field label="Pump run time (min)" hint="How long the water pump runs each hour.">
+        <Field label="Pump run time (min)" hint="How long the water pump runs each hour. 0 turns scheduled cycles off.">
           <NumberInput value={draft.CIRC_DURATION_MINS} step={1} onChange={v => setDraft({ ...draft, CIRC_DURATION_MINS: v })} />
         </Field>
         {system === 'SWC' && (
@@ -269,6 +274,12 @@ function CycleCard({
           </Field>
         )}
       </div>
+      {draft.CIRC_DURATION_MINS === 0 && (
+        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+          With 0 the reservoir won't circulate on the hour{system === 'DWC' ? ' (the air pump keeps running)' : ''}.
+          Set a run time again to turn cycles back on.
+        </p>
+      )}
       <p className="text-xs text-gray-400">Changes apply from the next hourly cycle.</p>
       <SaveRow
         disabled={Object.keys(changes).length === 0 || !valid || saveOutcome?.state === 'waiting'}
@@ -279,13 +290,13 @@ function CycleCard({
       <div className="border-t border-gray-100 pt-4 flex flex-col gap-2">
         <button
           onClick={runNow}
-          disabled={paused || runOutcome?.state === 'waiting'}
+          disabled={paused || cyclesOff || runOutcome?.state === 'waiting'}
           className="w-full py-2.5 rounded-xl text-sm font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 disabled:opacity-40"
         >
           {runOutcome?.state === 'waiting' ? 'Sending to Argonaut…' : 'Run a cycle now'}
         </button>
         <p className="text-xs text-gray-400">
-          {paused ? 'Resume the pump first.' : 'Useful after topping up the reservoir. Runs one normal cycle, then returns to the hourly schedule.'}
+          {paused ? 'Resume the pump first.' : cyclesOff ? 'The run time is 0 — set one to run a cycle.' : 'Useful after topping up the reservoir. Runs one normal cycle, then returns to the hourly schedule.'}
         </p>
         {runOutcome?.state === 'completed' && <p className="text-xs text-emerald-600">Cycle started on Argonaut ✓</p>}
         {runOutcome?.state === 'failed' && <p className="text-xs text-red-500">{runOutcome.message}</p>}
