@@ -32,6 +32,7 @@ interface Draft {
   totals: { total: string; marketable: string; cull: string }
   reasons: string[]; reason_note: string
   pest: boolean; equip: boolean; labor: string; notes: string
+  estimated?: boolean; ended_early?: '' | 'not_crop_related' | 'crop_problem'
   end_grow: boolean; confirm_overwrite: boolean
 }
 
@@ -71,7 +72,7 @@ export function HarvestPage() {
       plants: (latestPhoto?.plants ?? []).slice().sort((a, b) => a.plant_id.localeCompare(b.plant_id))
         .map(p => ({ plant_id: p.plant_id, area: p.canopy_area_cm2, total: '', marketable: '', culled: false, note: '' })),
       totals: { total: '', marketable: '', cull: '' },
-      reasons: [], reason_note: '', pest: false, equip: false, labor: '', notes: '',
+      reasons: [], reason_note: '', pest: false, equip: false, labor: '', notes: '', estimated: false, ended_early: '',
       end_grow: true, confirm_overwrite: false,
     })
   }, [trial, active, latestPhoto, d, draftKey])
@@ -147,6 +148,7 @@ export function HarvestPage() {
       totals: d.perPlant ? null : { harvest_mass_g: totals!.total, marketable_mass_g: totals!.marketable, cull_mass_g: totals!.cull },
       reasons: d.reasons, reason_note: d.reason_note.trim() || null,
       pest_disease_event: d.pest, equipment_failure_event: d.equip,
+      weights_estimated: !!d.estimated, ended_early: d.ended_early || null,
       labor_hours_estimated: d.labor.trim() === '' ? null : num(d.labor),
       notes: d.notes.trim() || null, end_grow: d.end_grow, confirm_overwrite: d.confirm_overwrite,
     }
@@ -253,6 +255,10 @@ export function HarvestPage() {
                 <Field label="Cull (g)"><input inputMode="decimal" value={d.totals.cull} onChange={e => set({ totals: { ...d.totals, cull: e.target.value } })} className={inp} /></Field>
               </Grid>
             )}
+            <label className="flex items-start gap-2 text-sm text-gray-600">
+              <input type="checkbox" className="mt-0.5" checked={!!d.estimated} onChange={e => set({ estimated: e.target.checked })} />
+              <span>These weights are estimates — I didn't weigh them. <span className="text-gray-400">Argonaut won't judge yield or cost from them, and won't learn from them.</span></span>
+            </label>
             <p className="text-sm text-gray-600">
               Totals: <b>{fmtG(totals.total)}</b> total · <b>{fmtG(totals.marketable)}</b> marketable · {fmtG(totals.cull)} cull
               {Number.isFinite(totals.total - totals.marketable - totals.cull) && ` · ${fmtG(totals.total - totals.marketable - totals.cull)} trimmed off`}
@@ -275,6 +281,16 @@ export function HarvestPage() {
                   </button>
                 )
               })}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-gray-500">Did this grow end early?</span>
+              {([['', 'No — it ran its course'],
+                 ['not_crop_related', 'Yes, for a reason that had nothing to do with the plants (moving, repairs, space)'],
+                 ['crop_problem', 'Yes, because the crop was failing (disease, pests, bolting, poor growth)']] as const).map(([k, label]) => (
+                <label key={k} className="flex items-start gap-2 text-sm text-gray-700">
+                  <input type="radio" name="ended_early" className="mt-0.5" checked={(d.ended_early ?? '') === k} onChange={() => set({ ended_early: k })} /> {label}
+                </label>
+              ))}
             </div>
             <Field label="Anything else about the timing? (optional)">
               <input value={d.reason_note} maxLength={300} onChange={e => set({ reason_note: e.target.value })} className={inp} placeholder="e.g. cilantro starts were ready to go in" />
@@ -305,8 +321,8 @@ export function HarvestPage() {
             <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="text-gray-400">Crop</dt><dd className="text-gray-700">{[d.cultivar, d.crop_type].filter(Boolean).join(' ')} · {d.plants_planted} planted</dd>
               <dt className="text-gray-400">Dates</dt><dd className="text-gray-700">{d.sow_date ? `sown ${fmtDate(d.sow_date)} · ` : ''}transplanted {fmtDate(d.transplant_date)} · harvested {fmtDate(d.harvest_date)}</dd>
-              <dt className="text-gray-400">Weights</dt><dd className="text-gray-700">{fmtG(totals.total)} total · {fmtG(totals.marketable)} marketable · {fmtG(totals.cull)} cull{d.perPlant ? ` · ${d.plants.length} plants weighed` : ''}</dd>
-              <dt className="text-gray-400">Why now</dt><dd className="text-gray-700">{d.reasons.map(k => REASONS.find(r => r.key === k)?.label).join('; ')}</dd>
+              <dt className="text-gray-400">Weights</dt><dd className="text-gray-700">{fmtG(totals.total)} total · {fmtG(totals.marketable)} marketable · {fmtG(totals.cull)} cull{d.estimated ? ' · estimated' : d.perPlant ? ` · ${d.plants.length} plants weighed` : ''}</dd>
+              <dt className="text-gray-400">Why now</dt><dd className="text-gray-700">{d.reasons.map(k => REASONS.find(r => r.key === k)?.label).join('; ')}{d.ended_early === 'not_crop_related' ? ' · ended early (not crop-related)' : d.ended_early === 'crop_problem' ? ' · ended early (crop failing)' : ''}</dd>
               <dt className="text-gray-400">Grow</dt><dd className="text-gray-700">{[d.pest && 'pest/disease', d.equip && 'equipment failure'].filter(Boolean).join(', ') || 'no problems noted'}{d.labor ? ` · ${d.labor} h care` : ''}</dd>
             </dl>
             <label className="flex items-start gap-2 text-sm text-gray-700">
