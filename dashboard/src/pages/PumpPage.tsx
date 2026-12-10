@@ -69,10 +69,16 @@ export function PumpPage() {
   const system = (config.SYSTEM_TYPE ?? '').toUpperCase()
   const pausedUntil = config.PUMP_PAUSED_UNTIL ? new Date(config.PUMP_PAUSED_UNTIL) : null
   const paused = pausedUntil !== null && pausedUntil.getTime() > now
+  const manualUntil = config.PUMP_MANUAL_UNTIL ? new Date(config.PUMP_MANUAL_UNTIL) : null
+  const manual = manualUntil !== null && manualUntil.getTime() > now
 
   return (
     <Shell>
-      <ModeCard system={system} config={config} paused={paused} pausedUntil={pausedUntil} now={now} lastRun={lastRun} />
+      <ModeCard system={system} config={config} paused={paused} pausedUntil={pausedUntil} manualUntil={manual ? manualUntil : null} now={now} lastRun={lastRun} />
+      {system !== 'NFT' && (
+        <ManualCard deviceId={selectedDevice} trial={selectedTrial} paused={paused} manualUntil={manual ? manualUntil : null}
+          system={system} onDone={refresh} />
+      )}
 
       <PauseCard
         deviceId={selectedDevice}
@@ -92,12 +98,13 @@ export function PumpPage() {
 // ---------------------------------------------------------------------------
 
 function ModeCard({
-  system, config, paused, pausedUntil, now, lastRun,
+  system, config, paused, pausedUntil, manualUntil, now, lastRun,
 }: {
   system: string
   config: DeviceConfig
   paused: boolean
   pausedUntil: Date | null
+  manualUntil: Date | null
   now: number
   lastRun: LastRun | null
 }) {
@@ -117,17 +124,25 @@ function ModeCard({
           : 'System type not set — choose it in Settings.'
 
   const minsLeft = pausedUntil ? Math.max(1, Math.ceil((pausedUntil.getTime() - now) / 60000)) : 0
+  const cyclesOff = system !== 'NFT' && run === 0
+  const clock = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  // One status, most specific first: paused > manual run > cycles off > automatic.
+  const status = paused
+    ? { dot: 'bg-amber-400', text: `Paused — resumes at ${clock(pausedUntil!)} (${minsLeft} min)` }
+    : manualUntil
+      ? { dot: 'bg-sky-500 animate-pulse', text: `Running (manual) — stops at ${clock(manualUntil)} (${Math.max(1, Math.ceil((manualUntil.getTime() - now) / 60000))} min)` }
+      : cyclesOff
+        ? { dot: 'bg-gray-300', text: system === 'DWC' ? 'Scheduled water pump cycles off (air pump running)' : 'Scheduled cycles off' }
+        : !system
+          ? { dot: 'bg-gray-300', text: 'Not set up' }
+          : { dot: 'bg-emerald-400', text: system === 'NFT' ? 'Automatic — running continuously' : `Automatic — ${run} min every hour` }
 
   return (
     <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <span className={`w-3 h-3 rounded-full ${paused ? 'bg-amber-400' : 'bg-emerald-400'}`} />
-          <span className="text-sm font-medium text-gray-700">
-            {paused
-              ? `Paused — resumes at ${pausedUntil!.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (${minsLeft} min)`
-              : 'Automatic'}
-          </span>
+          <span className={`w-3 h-3 rounded-full ${status.dot}`} />
+          <span className="text-sm font-medium text-gray-700">{status.text}</span>
         </div>
         <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{system || '—'}</span>
       </div>
@@ -141,6 +156,71 @@ function ModeCard({
         </p>
       )}
     </section>
+  )
+}
+
+const MANUAL_OPTIONS = [1, 5, 15, 30, 60]
+
+/** SWC/DWC: run the water pump now for a set time, or stop it now. Every manual run ends by itself. */
+function ManualCard({
+  deviceId, trial, paused, manualUntil, system, onDone,
+}: {
+  deviceId: string
+  trial: string | null
+  paused: boolean
+  manualUntil: Date | null
+  system: string
+  onDone: () => void
+}) {
+  const [minutes, setMinutes] = useState(5)
+  const [outcome, setOutcome] = useState<CommandOutcome | null>(null)
+  const waiting = outcome?.state === 'waiting'
+
+  function send(command: 'pump_manual_on' | 'pump_stop') {
+    sendSettingsCommand(deviceId, command, command === 'pump_manual_on' ? { minutes } : {}, trial, o => {
+      setOutcome(o)
+      if (o.state === 'completed') onDone()
+    })
+  }
+
+  return (
+    <Card title="Run the pump by hand">
+      <p className="text-sm text-gray-500 -mt-1">
+        Turn the water pump on now{system === 'DWC' ? '' : ' (the air pump stays off)'} — useful after topping up or to check the plumbing.
+        It always turns itself off when the time is up, and the hourly schedule carries on as set.
+      </p>
+      {manualUntil ? (
+        <button onClick={() => send('pump_stop')} disabled={waiting}
+          className="w-full py-2.5 rounded-xl text-sm font-medium bg-gray-700 hover:bg-gray-800 text-white disabled:opacity-40">
+          {waiting ? 'Sending to Argonaut…' : 'Turn the pump off now'}
+        </button>
+      ) : (
+        <>
+          <div className="grid grid-cols-5 gap-2">
+            {MANUAL_OPTIONS.map(m => (
+              <button key={m} type="button" onClick={() => setMinutes(m)} aria-pressed={minutes === m}
+                className={`py-2 rounded-xl text-sm font-medium border transition-colors ${
+                  minutes === m ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                {m < 60 ? `${m} min` : '1 h'}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => send('pump_manual_on')} disabled={waiting || paused}
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-40">
+              {waiting ? 'Sending to Argonaut…' : `Turn the pump on for ${minutes < 60 ? `${minutes} min` : '1 h'}`}
+            </button>
+            <button onClick={() => send('pump_stop')} disabled={waiting} title="Stops a scheduled cycle that's running right now"
+              className="px-4 py-2.5 rounded-xl text-sm font-medium border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+              Off now
+            </button>
+          </div>
+          {paused && <p className="text-xs text-gray-400">The pump is paused — resume it first.</p>}
+        </>
+      )}
+      <p className="text-xs text-gray-400">Argonaut picks this up within a minute.</p>
+      {outcome?.state === 'failed' && <p className="text-sm text-red-600">{outcome.message}</p>}
+    </Card>
   )
 }
 

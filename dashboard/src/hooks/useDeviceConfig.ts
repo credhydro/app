@@ -22,6 +22,8 @@ export interface DeviceConfig {
   CIRC_LEAD_MINS: number | null
   /** ISO time the maintenance pause ends; null/past = not paused. */
   PUMP_PAUSED_UNTIL: string | null
+  /** A manual pump run in progress ends at this time (SWC/DWC). */
+  PUMP_MANUAL_UNTIL?: string | null
   FAN_ON_MINS: number | null
   FAN_CYCLE_MINS: number | null
   /** Missing on older units -- treat as true. */
@@ -51,7 +53,7 @@ export interface DeviceConfig {
 
 export const SETTINGS_COMMANDS = [
   'update_grow_config', 'set_grower_contact', 'report_config',
-  'pump_pause', 'pump_resume', 'pump_run_cycle',
+  'pump_pause', 'pump_resume', 'pump_run_cycle', 'pump_manual_on', 'pump_stop',
   'fan_override', 'fan_auto',
 ] as const
 
