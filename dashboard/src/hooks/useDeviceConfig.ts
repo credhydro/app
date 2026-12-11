@@ -28,6 +28,14 @@ export interface DeviceConfig {
   FAN_CYCLE_MINS: number | null
   /** Missing on older units -- treat as true. */
   FAN_LIGHTS_ON_ONLY: boolean | null
+  /** When the fan cycles: the light schedule, the grower's own hours, or all day. */
+  FAN_HOURS_MODE?: 'lights' | 'custom' | 'all_day' | null
+  FAN_ON_HOURS?: number[] | null
+  /** Also run continuously while humidity (%) / air temperature (deg C) is above these; null = off. */
+  FAN_RH_TRIGGER_PCT?: number | null
+  FAN_TEMP_TRIGGER_C?: number | null
+  /** The fan daemon's latest decision (data/fan_state.json on the unit). */
+  FAN_STATE?: { on: boolean; reason: string; updated_utc: string; rh: number | null; temp_c: number | null } | null
   FAN_WATTS: number | null
   FAN_OVERRIDE_MODE: 'on' | 'off' | null
   FAN_OVERRIDE_UNTIL: string | null
